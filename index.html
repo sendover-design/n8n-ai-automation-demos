@@ -133,8 +133,8 @@
       </div>
       <div class="mode-toggle">
         <span>Execution Mode:</span>
-        <button id="btnLive" class="mode-btn active" onclick="setMode('live')">Live n8n Webhook</button>
-        <button id="btnSim" class="mode-btn sim" onclick="setMode('sim')">Offline Demo Preview</button>
+        <button id="btnLive" class="mode-btn" onclick="setMode('live')">Live n8n Webhook</button>
+        <button id="btnSim" class="mode-btn sim active" onclick="setMode('sim')">Offline Demo Preview</button>
       </div>
     </div>
 
@@ -271,7 +271,7 @@
           }
         ],
         simResponse: (d) => {
-          const esc = /refund|duplicate|dispute|charge/i.test(d.subject + ' ' + d.message);
+          const esc = /refund|duplicate|dispute|charge/i.test((d.subject || '') + ' ' + (d.message || ''));
           return {
             status: esc ? 'Escalated' : 'Auto-Resolved',
             ticket_id: 'TKT-' + Date.now().toString().slice(-6),
@@ -310,17 +310,29 @@
             data: { sender_name: 'Lukas Meyer', sender_email: 'legal@rheinwerk.de', subject: 'Signed DPA & GDPR Addendum needed within 48h', source: 'Email', body: 'Dear team, before our EUR 12,000 onboarding starts Monday, our Berlin legal counsel requires the countersigned GDPR Data Processing Addendum within 48 hours.' }
           }
         ],
-        simResponse: (d) => ({
-          status: 'success', triage_id: 'TRG-' + Date.now().toString(36).toUpperCase().slice(-6),
-          category: 'Invoice / Billing', amount: 4850, currency: 'USD', urgency: 'Critical', needs_alert: true,
-          summary: `Simulated triage for ${d.sender_name}: ${d.subject}.`,
-          draft_reply: `Dear ${d.sender_name},\n\nWe have received your message regarding "${d.subject}" and routed it to the right team.\n\nBest regards,\nOperations Team`
-        })
+        simResponse: (d) => {
+          const txt = ((d.subject || '') + ' ' + (d.body || '')).toLowerCase();
+          const isEur = /eur|12,000|gdpr|berlin/i.test(txt);
+          const isRoutine = /address|no rush|quarterly/i.test(txt);
+          return {
+            status: 'success',
+            triage_id: 'TRG-' + Date.now().toString(36).toUpperCase().slice(-6),
+            category: isEur ? 'Legal / Compliance' : (isRoutine ? 'Admin / Account Update' : 'Invoice / Billing'),
+            amount: isEur ? 12000 : (isRoutine ? 0 : 4850),
+            currency: isEur ? 'EUR' : 'USD',
+            urgency: isRoutine ? 'Low' : 'Critical',
+            needs_alert: !isRoutine,
+            summary: isRoutine
+              ? `Routine update from ${d.sender_name}. Logged to Airtable, no Slack alert needed.`
+              : `Simulated triage for ${d.sender_name}: ${d.subject}. Escalated to Slack.`,
+            draft_reply: `Dear ${d.sender_name},\n\nWe have received your message regarding "${d.subject}" and routed it to the right team.\n\nBest regards,\nOperations Team`
+          };
+        }
       }
     ];
 
     let activeId = 'p4';
-    let mode = 'live';
+    let mode = 'sim';
     const baseUrlInput = document.getElementById('baseUrl');
     const savedBase = localStorage.getItem('n8n_demo_base_url');
     if (savedBase) baseUrlInput.value = savedBase;
